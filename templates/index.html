@@ -1,0 +1,1191 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RupeePulse — Login, IN/OUT Tracker &amp; 3D Analytics</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: { extend: { fontFamily: { sans: ['Inter', 'system-ui', 'sans-serif'], display: ['Plus Jakarta Sans', 'Inter', 'sans-serif'] } } }
+    };
+  </script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/dist/confetti.browser.min.js"></script>
+
+  <style>
+    :root {
+      --bg-base: #f4f7fb;
+      --surface: rgba(255, 255, 255, 0.84);
+      --surface-border: rgba(99, 102, 241, 0.14);
+      --text-main: #0f172a;
+      --tilt-max: 5deg;
+      --px: 0px; --py: 0px;
+    }
+    .dark {
+      --bg-base: #070b18;
+      --surface: rgba(15, 23, 42, 0.78);
+      --surface-border: rgba(129, 140, 248, 0.22);
+      --text-main: #f8fafc;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; padding: 0;
+      font-family: 'Inter', system-ui, sans-serif;
+      color: var(--text-main);
+      background-color: var(--bg-base);
+      overflow-x: hidden; min-height: 100vh;
+    }
+    h1, h2, h3, .font-display { font-family: 'Plus Jakarta Sans', 'Inter', sans-serif; }
+    .money-num { font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+
+    /* Interactive 3D Aurora Background */
+    .ambient-bg {
+      position: fixed; inset: 0; z-index: 0; overflow: hidden; pointer-events: none;
+      background:
+        radial-gradient(circle at 12% 18%, rgba(16, 185, 129, 0.24), transparent 44%),
+        radial-gradient(circle at 88% 12%, rgba(244, 63, 94, 0.22), transparent 44%),
+        radial-gradient(circle at 50% 90%, rgba(99, 102, 241, 0.24), transparent 50%),
+        var(--bg-base);
+    }
+    .aurora-orb { position: absolute; border-radius: 9999px; filter: blur(75px); opacity: 0.42; will-change: transform; }
+    .dark .aurora-orb { opacity: 0.28; }
+    .orb-a { width: 46vw; height: 46vw; max-width: 650px; max-height: 650px; top: -12%; left: -8%; background: linear-gradient(135deg, #10b981, #06b6d4); animation: driftA 18s ease-in-out infinite alternate; }
+    .orb-b { width: 44vw; height: 44vw; max-width: 620px; max-height: 620px; top: 15%; right: -10%; background: linear-gradient(135deg, #f43f5e, #f59e0b); animation: driftB 22s ease-in-out infinite alternate; }
+    .orb-c { width: 50vw; height: 50vw; max-width: 700px; max-height: 700px; bottom: -20%; left: 20%; background: linear-gradient(135deg, #7c3aed, #3b82f6); animation: driftC 26s ease-in-out infinite alternate; }
+    @keyframes driftA { 0% { transform: translate3d(0,0,0) scale(1); } 100% { transform: translate3d(8vw, 7vh, 0) scale(1.1); } }
+    @keyframes driftB { 0% { transform: translate3d(0,0,0) scale(1); } 100% { transform: translate3d(-7vw, 8vh, 0) scale(1.08); } }
+    @keyframes driftC { 0% { transform: translate3d(0,0,0) scale(1); } 100% { transform: translate3d(6vw, -8vh, 0) scale(1.12); } }
+    .ambient-dots { position: absolute; inset: -24px; opacity: 0.32; background-image: radial-gradient(rgba(99, 102, 241, 0.36) 1px, transparent 1px); background-size: 26px 26px; transform: translate3d(var(--px, 0px), var(--py, 0px), 0); transition: transform 0.25s ease-out; }
+    #bg3dCanvas { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0.7; }
+
+    .glass-card {
+      background: var(--surface);
+      border: 1px solid var(--surface-border);
+      backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+      border-radius: 18px;
+      box-shadow: 0 8px 30px -16px rgba(79, 70, 229, 0.22);
+    }
+    .tilt-card {
+      transform-style: preserve-3d;
+      transform: perspective(900px) rotateX(calc(var(--ry, 0) * var(--tilt-max) * -1)) rotateY(calc(var(--rx, 0) * var(--tilt-max))) translate3d(0, var(--lift, 0px), 0);
+      transition: transform 0.18s ease-out, box-shadow 0.2s ease-out;
+    }
+    .tilt-card:hover { --lift: -3px; box-shadow: 0 18px 38px -18px rgba(79, 70, 229, 0.35); }
+
+    .flip-scene { perspective: 1100px; }
+    .flip-card { position: relative; transform-style: preserve-3d; transition: transform 0.55s cubic-bezier(0.22, 1, 0.36, 1); }
+    .flip-scene.is-flipped .flip-card { transform: rotateY(180deg); }
+    .flip-face { backface-visibility: hidden; -webkit-backface-visibility: hidden; }
+    .flip-face--back { position: absolute; inset: 0; transform: rotateY(180deg); }
+
+    .budget-bar-fill--warn { background-size: 200% 100%; animation: waveShift 2.8s linear infinite; }
+    .budget-wave-amber { background-image: linear-gradient(90deg, #d97706, #fbbf24, #f59e0b, #d97706); }
+    .budget-wave-rose { background-image: linear-gradient(90deg, #e11d48, #fb7185, #f43f5e, #e11d48); }
+    @keyframes waveShift { 0% { background-position: 0% 50%; } 100% { background-position: 200% 50%; } }
+
+    .nav-btn.is-active { background: linear-gradient(135deg, #059669 0%, #4f46e5 100%); color: #fff !important; font-weight: 600; box-shadow: 0 8px 20px -8px rgba(79, 70, 229, 0.55); }
+    .bottom-nav-btn.is-active { color: #4f46e5; font-weight: 700; }
+    .dark .bottom-nav-btn.is-active { color: #818cf8; }
+
+    .btn-in { background: linear-gradient(135deg, #059669 0%, #14b8a6 100%); color: #fff; box-shadow: 0 10px 24px -10px rgba(16, 185, 129, 0.65); }
+    .btn-in:hover { filter: brightness(1.06); transform: translateY(-1px); }
+    .btn-out { background: linear-gradient(135deg, #e11d48 0%, #f97316 100%); color: #fff; box-shadow: 0 10px 24px -10px rgba(244, 63, 94, 0.65); }
+    .btn-out:hover { filter: brightness(1.06); transform: translateY(-1px); }
+
+    .app-shell { position: relative; z-index: 1; transition: transform 0.25s ease-out, filter 0.25s ease-out; }
+    .app-shell.is-modal-open { transform: perspective(1200px) translate3d(0,0,-24px) scale(0.985); filter: blur(1px); }
+    .txn-table tr { transform: none !important; }
+
+    @media (prefers-reduced-motion: reduce) {
+      .aurora-orb, .budget-bar-fill--warn { animation: none !important; }
+      .tilt-card, .ambient-dots, .app-shell { transform: none !important; transition: none !important; }
+    }
+    .motion-paused .aurora-orb, .motion-paused .budget-bar-fill--warn { animation: none !important; }
+    .motion-paused .tilt-card, .motion-paused .ambient-dots { transform: none !important; transition: none !important; }
+
+    @media print {
+      .no-print, .ambient-bg, aside, header, #mobileBottomNav, #aiFab, #aiChatDrawer, #loginScreen { display: none !important; }
+      .lg\:pl-64 { padding-left: 0 !important; }
+      #view-dashboard, #view-analytics3d, #view-transactions, #view-advisor, #view-goals { display: none !important; }
+      #view-reports { display: block !important; }
+      body { background: #fff !important; color: #000 !important; }
+      .glass-card { box-shadow: none !important; border: 1px solid #cbd5e1 !important; background: #fff !important; }
+    }
+  </style>
+</head>
+<body class="antialiased">
+  <!-- Interactive 3D Background -->
+  <div class="ambient-bg" aria-hidden="true">
+    <div class="aurora-orb orb-a"></div>
+    <div class="aurora-orb orb-b"></div>
+    <div class="aurora-orb orb-c"></div>
+    <div class="ambient-dots"></div>
+    <canvas id="bg3dCanvas"></canvas>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- 1. LOGIN / SIGN-UP PAGE                                               -->
+  <!-- ===================================================================== -->
+  <div id="loginScreen" class="relative z-20 min-h-screen flex items-center justify-center p-4 sm:p-6">
+    <div class="w-full max-w-4xl grid grid-cols-1 lg:grid-cols-12 glass-card overflow-hidden shadow-2xl">
+      <!-- Left Colorful Showcase -->
+      <div class="lg:col-span-5 p-7 sm:p-8 bg-gradient-to-br from-emerald-600 via-indigo-600 to-violet-700 text-white flex flex-col justify-between">
+        <div>
+          <div class="flex items-center gap-2.5 mb-8">
+            <div class="w-10 h-10 rounded-xl bg-white/20 backdrop-blur flex items-center justify-center">
+              <i data-lucide="indian-rupee" class="w-5 h-5"></i>
+            </div>
+            <span class="font-display text-xl font-extrabold tracking-tight">RupeePulse</span>
+          </div>
+          <h1 class="font-display text-2xl sm:text-3xl font-extrabold leading-tight mb-3">Track every ₹ IN &amp; OUT in stunning 3D.</h1>
+          <p class="text-xs sm:text-sm text-white/85 leading-relaxed">Sign in or create a brand-new account starting fresh at <strong>₹0</strong>. Explore interactive 3D weekly &amp; monthly analytics, RupeeAI insights, and printable Savings Certificates.</p>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2.5 mt-8 text-[11px]">
+          <div class="p-3 rounded-xl bg-white/15 backdrop-blur-sm">
+            <strong class="block text-sm font-bold">IN / OUT</strong>
+            <span class="text-white/80">Fast two-way entries</span>
+          </div>
+          <div class="p-3 rounded-xl bg-white/15 backdrop-blur-sm">
+            <strong class="block text-sm font-bold">3D Charts</strong>
+            <span class="text-white/80">Weekly &amp; Monthly</span>
+          </div>
+          <div class="p-3 rounded-xl bg-white/15 backdrop-blur-sm">
+            <strong class="block text-sm font-bold">RupeeAI</strong>
+            <span class="text-white/80">Live money chat</span>
+          </div>
+          <div class="p-3 rounded-xl bg-white/15 backdrop-blur-sm">
+            <strong class="block text-sm font-bold">PDF Cert</strong>
+            <span class="text-white/80">Downloadable PNG</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right Login / Register Form -->
+      <div class="lg:col-span-7 p-7 sm:p-9 bg-white/85 dark:bg-slate-900/85 flex flex-col justify-center">
+        <div class="flex items-center justify-between mb-6">
+          <div>
+            <h2 id="authHeading" class="font-display text-2xl font-extrabold">Welcome back</h2>
+            <p id="authSubtext" class="text-xs text-slate-500 mt-1">Sign in to access your personal RupeePulse ledger</p>
+          </div>
+          <button id="loginThemeBtn" class="p-2 rounded-xl border border-slate-200 dark:border-slate-700" title="Toggle theme" aria-label="Toggle theme">
+            <i data-lucide="moon" class="w-4 h-4"></i>
+          </button>
+        </div>
+
+        <div class="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800 mb-5">
+          <button type="button" id="tabLogin" class="py-2 rounded-lg text-xs font-bold bg-white dark:bg-slate-700 text-indigo-700 dark:text-white shadow-sm">Sign In</button>
+          <button type="button" id="tabRegister" class="py-2 rounded-lg text-xs font-bold text-slate-500">Create Fresh Account</button>
+        </div>
+
+        <form id="authForm" class="space-y-4">
+          <div id="regNameGroup" class="hidden">
+            <label for="authName" class="block text-xs font-semibold mb-1">Full Name</label>
+            <input id="authName" type="text" placeholder="e.g. Akilesh K" class="w-full px-3.5 py-2.5 text-sm rounded-xl bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500/40" />
+          </div>
+          <div>
+            <label for="authEmail" class="block text-xs font-semibold mb-1">Email Address</label>
+            <input id="authEmail" type="email" required placeholder="you@example.com" class="w-full px-3.5 py-2.5 text-sm rounded-xl bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500/40" />
+          </div>
+          <div>
+            <label for="authPassword" class="block text-xs font-semibold mb-1">Password</label>
+            <input id="authPassword" type="password" required minlength="4" placeholder="Minimum 4 characters" class="w-full px-3.5 py-2.5 text-sm rounded-xl bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500/40" />
+          </div>
+          <div id="authError" class="hidden text-xs font-semibold text-rose-600 bg-rose-50 dark:bg-rose-950/40 p-2.5 rounded-xl border border-rose-200 dark:border-rose-800/50"></div>
+          <button type="submit" id="authSubmitBtn" class="w-full py-3 rounded-xl bg-gradient-to-r from-emerald-600 via-indigo-600 to-violet-600 hover:brightness-105 text-white text-sm font-extrabold shadow-lg transition-all">Sign In</button>
+        </form>
+
+        <p class="text-[11px] text-slate-500 text-center mt-5">New accounts start completely fresh at <strong>₹0</strong> with zero pre-loaded entries.</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- 2. MAIN APP SHELL                                                     -->
+  <!-- ===================================================================== -->
+  <div id="appShell" class="hidden app-shell flex min-h-screen">
+    <!-- Desktop Fixed Sidebar (NO Settings & MySQL!) -->
+    <aside class="no-print hidden lg:flex lg:flex-col lg:fixed lg:inset-y-0 lg:left-0 lg:w-64 z-30 glass-card !rounded-none !border-y-0 !border-l-0 px-4 py-5">
+      <div class="flex items-center gap-3 px-2 mb-6">
+        <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-500 via-teal-500 to-indigo-600 text-white flex items-center justify-center shadow-lg">
+          <i data-lucide="indian-rupee" class="w-5 h-5"></i>
+        </div>
+        <div>
+          <h1 class="font-display text-base font-extrabold bg-gradient-to-r from-emerald-600 via-indigo-600 to-rose-500 bg-clip-text text-transparent">RupeePulse</h1>
+          <p class="text-[11px] font-medium text-slate-500 dark:text-slate-400">IN / OUT · 3D Edition</p>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-2 gap-2 mb-5">
+        <button id="sidebarInBtn" class="btn-in py-2.5 px-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1 transition-all"><i data-lucide="arrow-down-left" class="w-3.5 h-3.5"></i>+ IN</button>
+        <button id="sidebarOutBtn" class="btn-out py-2.5 px-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1 transition-all"><i data-lucide="arrow-up-right" class="w-3.5 h-3.5"></i>− OUT</button>
+      </div>
+
+      <nav class="space-y-1 flex-1">
+        <button data-view="dashboard" class="nav-btn is-active w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm text-slate-700 dark:text-slate-200 hover:bg-indigo-500/10">
+          <i data-lucide="layout-dashboard" class="w-4 h-4"></i><span>Dashboard</span>
+        </button>
+        <button data-view="analytics3d" class="nav-btn w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm text-slate-700 dark:text-slate-200 hover:bg-indigo-500/10">
+          <i data-lucide="box" class="w-4 h-4"></i><span>3D Analytics</span>
+          <span class="ml-auto text-[10px] font-bold px-1.5 py-0.5 rounded bg-violet-100 text-violet-700 dark:bg-violet-900/50 dark:text-violet-300">3D</span>
+        </button>
+        <button data-view="transactions" class="nav-btn w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm text-slate-700 dark:text-slate-200 hover:bg-indigo-500/10">
+          <i data-lucide="arrow-left-right" class="w-4 h-4"></i><span>IN / OUT Ledger</span>
+          <span id="sidebarTxnCount" class="ml-auto text-[11px] money-num px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700 dark:bg-indigo-900/50 dark:text-indigo-300">0</span>
+        </button>
+        <button data-view="advisor" class="nav-btn w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm text-slate-700 dark:text-slate-200 hover:bg-indigo-500/10">
+          <i data-lucide="sparkles" class="w-4 h-4"></i><span>Smart Advisor</span>
+          <span id="sidebarAlertBadge" class="ml-auto hidden text-[11px] money-num px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">0</span>
+        </button>
+        <button data-view="goals" class="nav-btn w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm text-slate-700 dark:text-slate-200 hover:bg-indigo-500/10">
+          <i data-lucide="target" class="w-4 h-4"></i><span>Savings Goals</span>
+        </button>
+        <button data-view="reports" class="nav-btn w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm text-slate-700 dark:text-slate-200 hover:bg-indigo-500/10">
+          <i data-lucide="award" class="w-4 h-4"></i><span>PDF &amp; Certificate</span>
+        </button>
+      </nav>
+
+      <!-- Account Footer with Sign Out -->
+      <div class="pt-4 border-t border-slate-200/70 dark:border-slate-700/60 flex items-center justify-between gap-2 px-1">
+        <div class="flex items-center gap-2 min-w-0">
+          <div id="userAvatar" class="w-8 h-8 rounded-full bg-gradient-to-br from-emerald-500 to-indigo-600 text-white font-bold text-xs flex items-center justify-center shrink-0">U</div>
+          <div class="min-w-0">
+            <p id="sidebarUserName" class="text-xs font-bold truncate">User</p>
+            <p id="sidebarUserEmail" class="text-[10px] text-slate-500 truncate">user@email.com</p>
+          </div>
+        </div>
+        <button id="logoutBtn" class="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40" title="Sign out" aria-label="Sign out"><i data-lucide="log-out" class="w-4 h-4"></i></button>
+      </div>
+    </aside>
+
+    <!-- Main Content Column -->
+    <div class="flex-1 lg:pl-64 flex flex-col min-h-screen w-full">
+      <header class="no-print sticky top-0 z-20 px-4 sm:px-6 lg:px-8 py-3 backdrop-blur-md bg-white/70 dark:bg-slate-950/65 border-b border-indigo-500/15">
+        <div class="max-w-7xl mx-auto flex items-center justify-between gap-2">
+          <div class="min-w-0">
+            <h2 id="pageTitle" class="font-display text-base sm:text-lg font-extrabold truncate">Dashboard</h2>
+            <p id="pageSubtitle" class="hidden sm:block text-xs text-slate-500 truncate">IN (received) vs OUT (spent) · live 3D analytics</p>
+          </div>
+          <div class="flex items-center gap-2 shrink-0">
+            <button id="headerInBtn" class="btn-in px-3 py-1.5 sm:py-2 rounded-xl text-xs font-bold">+ IN</button>
+            <button id="headerOutBtn" class="btn-out px-3 py-1.5 sm:py-2 rounded-xl text-xs font-bold">− OUT</button>
+            <div class="hidden sm:flex items-center glass-card !rounded-xl px-1 py-1">
+              <button id="prevMonthBtn" class="p-1.5 rounded-lg hover:bg-indigo-500/10" aria-label="Previous month"><i data-lucide="chevron-left" class="w-4 h-4"></i></button>
+              <span id="currentMonthLabel" class="text-xs font-bold px-2 min-w-[78px] text-center money-num">Dec 2026</span>
+              <button id="nextMonthBtn" class="p-1.5 rounded-lg hover:bg-indigo-500/10" aria-label="Next month"><i data-lucide="chevron-right" class="w-4 h-4"></i></button>
+            </div>
+            <button id="motionToggleBtn" class="glass-card !rounded-xl p-2" title="Toggle 3D animations" aria-label="Toggle 3D animations"><i id="motionIcon" data-lucide="sparkles" class="w-4 h-4 text-violet-600"></i></button>
+            <button id="themeToggleBtn" class="glass-card !rounded-xl p-2" title="Toggle theme" aria-label="Toggle theme"><i id="themeIcon" data-lucide="moon" class="w-4 h-4 text-indigo-600"></i></button>
+          </div>
+        </div>
+      </header>
+
+      <main class="flex-1 px-4 sm:px-6 lg:px-8 py-5 pb-28 lg:pb-12 max-w-7xl w-full mx-auto">
+        <!-- ================= DASHBOARD ================= -->
+        <section id="view-dashboard" class="space-y-5">
+          <div class="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
+            <div class="glass-card tilt-card p-4 sm:p-5 border-t-4 border-t-emerald-500">
+              <div class="flex items-center justify-between mb-1.5"><span class="text-xs font-semibold text-emerald-700 dark:text-emerald-400">Total IN (Received)</span><i data-lucide="arrow-down-left" class="w-4 h-4 text-emerald-600"></i></div>
+              <div id="kpiIncome" class="font-display text-2xl sm:text-3xl font-extrabold money-num text-emerald-600 dark:text-emerald-400">₹0</div>
+              <p id="kpiInCount" class="text-[11px] text-slate-500 mt-1">0 IN entries</p>
+            </div>
+            <div class="glass-card tilt-card p-4 sm:p-5 border-t-4 border-t-rose-500">
+              <div class="flex items-center justify-between mb-1.5"><span class="text-xs font-semibold text-rose-700 dark:text-rose-400">Total OUT (Spent)</span><i data-lucide="arrow-up-right" class="w-4 h-4 text-rose-600"></i></div>
+              <div id="kpiExpenses" class="font-display text-2xl sm:text-3xl font-extrabold money-num text-rose-600 dark:text-rose-400">₹0</div>
+              <p id="kpiOutCount" class="text-[11px] text-slate-500 mt-1">0 OUT entries</p>
+            </div>
+            <div class="glass-card tilt-card p-4 sm:p-5 border-t-4 border-t-indigo-500">
+              <div class="flex items-center justify-between mb-1.5"><span class="text-xs font-semibold text-indigo-700 dark:text-indigo-400">Net Balance</span><i data-lucide="wallet" class="w-4 h-4 text-indigo-600"></i></div>
+              <div id="kpiNetSavings" class="font-display text-2xl sm:text-3xl font-extrabold money-num">₹0</div>
+              <p class="text-[11px] text-slate-500 mt-1">IN minus OUT</p>
+            </div>
+            <div class="glass-card tilt-card p-4 sm:p-5 border-t-4 border-t-amber-500">
+              <div class="flex items-center justify-between mb-1.5"><span class="text-xs font-semibold text-amber-700 dark:text-amber-400">Savings Rate</span><i data-lucide="percent" class="w-4 h-4 text-amber-600"></i></div>
+              <div id="kpiSavingsRate" class="font-display text-2xl sm:text-3xl font-extrabold money-num">0.0%</div>
+              <p class="text-[11px] text-slate-500 mt-1">Target: 20%+</p>
+            </div>
+          </div>
+
+          <div id="freshWelcomeCard" class="glass-card p-6 bg-gradient-to-r from-emerald-500/10 via-indigo-500/10 to-rose-500/10 border-2 border-dashed border-indigo-400/40 flex flex-col md:flex-row items-center justify-between gap-4">
+            <div>
+              <h3 class="font-display text-lg font-extrabold">Your account starts fresh at ₹0 ✨</h3>
+              <p class="text-xs sm:text-sm text-slate-600 dark:text-slate-300 mt-1">Click <strong>+ IN</strong> when you receive money or <strong>− OUT</strong> when you spend. Your 3D charts, RupeeAI, and Savings Certificate update instantly!</p>
+            </div>
+            <div class="flex flex-wrap gap-2 shrink-0">
+              <button id="welcomeInBtn" class="btn-in px-4 py-2.5 rounded-xl text-xs font-bold">+ Add IN</button>
+              <button id="welcomeOutBtn" class="btn-out px-4 py-2.5 rounded-xl text-xs font-bold">− Add OUT</button>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+            <div class="lg:col-span-7 glass-card p-5 flex flex-col justify-between">
+              <div>
+                <div class="flex items-center justify-between mb-2">
+                  <div><h3 class="font-display text-sm font-bold">Daily Safe-to-Spend Meter</h3><p class="text-xs text-slate-500">Remaining budget across days left in month</p></div>
+                  <span id="safeSpendStatus" class="text-xs font-bold px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-700">Fresh Start</span>
+                </div>
+                <div class="flex items-baseline gap-2.5 my-4">
+                  <span id="safeSpendDaily" class="font-display text-4xl font-extrabold money-num bg-gradient-to-r from-emerald-600 to-teal-500 bg-clip-text text-transparent">₹0</span>
+                  <span class="text-sm text-slate-500">safe per day</span>
+                </div>
+                <div class="h-4 rounded-full bg-slate-200/80 dark:bg-slate-800 overflow-hidden mb-3">
+                  <div id="safeSpendBar" class="h-full rounded-full transition-all duration-500 bg-gradient-to-r from-emerald-500 via-teal-500 to-indigo-500" style="width:0%"></div>
+                </div>
+              </div>
+              <div class="grid grid-cols-3 gap-3 pt-3 border-t border-slate-200/70 dark:border-slate-700/60 text-xs">
+                <div><span class="text-slate-500 block">Total Budget</span><strong id="safeTotalBudget" class="money-num text-sm">₹0</strong></div>
+                <div><span class="text-slate-500 block">Budget Left</span><strong id="safeBudgetLeft" class="money-num text-sm">₹0</strong></div>
+                <div><span class="text-slate-500 block">Days Left</span><strong id="safeDaysLeft" class="money-num text-sm">0</strong></div>
+              </div>
+            </div>
+
+            <div class="lg:col-span-5 glass-card p-5 flex flex-col">
+              <div class="flex items-center justify-between mb-2">
+                <div><h3 class="font-display text-sm font-bold flex items-center gap-1.5"><i data-lucide="layers" class="w-4 h-4 text-violet-500"></i>3D Savings Vault</h3><p class="text-[11px] text-slate-500">Stack height = savings rate</p></div>
+                <span id="vaultRatioPill" class="text-[11px] font-bold money-num px-2 py-0.5 rounded-full bg-violet-100 text-violet-700">0% used</span>
+              </div>
+              <div id="vaultCanvasContainer" class="relative w-full h-44 rounded-xl overflow-hidden bg-gradient-to-b from-indigo-50/70 to-emerald-50/60 dark:from-slate-800/80 dark:to-indigo-950/50 border border-indigo-200/40 dark:border-indigo-800/40"></div>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+            <div class="lg:col-span-5 glass-card p-5">
+              <h3 class="font-display text-sm font-bold mb-3">OUT Categories Donut</h3>
+              <div class="relative h-64"><canvas id="categoryDonutChart"></canvas></div>
+            </div>
+            <div class="lg:col-span-7 glass-card p-5">
+              <h3 class="font-display text-sm font-bold mb-3">Daily IN vs OUT Trend</h3>
+              <div class="relative h-64"><canvas id="dailyTrendChart"></canvas></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================= NEW: 3D WEEKLY & MONTHLY SPENT ANALYSIS ================= -->
+        <section id="view-analytics3d" class="hidden space-y-5">
+          <div class="glass-card p-5 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 class="font-display text-base font-bold flex items-center gap-2">
+                <i data-lucide="box" class="w-5 h-5 text-violet-600"></i>3D Weekly &amp; Monthly Spent Analysis
+              </h3>
+              <p class="text-xs text-slate-500">Drag anywhere on either 3D chart to rotate 360°! Bars update live from your IN &amp; OUT entries.</p>
+            </div>
+            <div class="flex items-center gap-2">
+              <button id="mode3dWeekly" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-indigo-600 text-white shadow-sm">Weekly 3D</button>
+              <button id="mode3dMonthly" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-slate-200/80 dark:bg-slate-800 text-slate-700 dark:text-slate-200">Monthly 3D</button>
+              <button id="reset3dCamBtn" class="px-3 py-2 rounded-xl text-xs font-semibold border border-slate-300 dark:border-slate-700">Reset Angle</button>
+            </div>
+          </div>
+
+          <!-- Interactive Three.js 3D Chart Stage -->
+          <div class="glass-card p-5 space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span id="stage3dTitle" class="font-display font-bold text-sm">3D Weekly IN (Emerald) vs OUT (Coral) Pillars — Mon to Sun</span>
+              <span id="stage3dSummary" class="money-num font-semibold text-indigo-600 dark:text-indigo-400">Drag to rotate · ₹0 total</span>
+            </div>
+            <div id="chart3dStage" class="relative w-full h-80 sm:h-96 rounded-2xl overflow-hidden cursor-grab active:cursor-grabbing bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 border border-indigo-500/30">
+              <div id="chart3dEmptyHint" class="hidden pointer-events-none absolute inset-0 flex items-center justify-center text-white/75 text-xs font-semibold px-4 text-center">
+                Add IN or OUT entries to watch your 3D towers rise live!
+              </div>
+              <div class="pointer-events-none absolute bottom-3 left-3 flex flex-wrap gap-2 text-[10px] font-semibold text-white/80 bg-black/35 px-3 py-1.5 rounded-full backdrop-blur">
+                <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-emerald-400"></span>IN</span>
+                <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-rose-400"></span>OUT</span>
+                <span class="opacity-70">· Drag to orbit 360°</span>
+              </div>
+            </div>
+            <div id="chart3dLegendRow" class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2 text-[11px] money-num"></div>
+          </div>
+
+          <!-- Companion Multi-Chart Suite -->
+          <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+            <div class="glass-card p-5">
+              <h4 class="font-display text-sm font-bold mb-3">Weekly Trend (Area Line)</h4>
+              <div class="relative h-60"><canvas id="weeklyAreaChart"></canvas></div>
+            </div>
+            <div class="glass-card p-5">
+              <h4 class="font-display text-sm font-bold mb-3">Payment Mode (Polar Area)</h4>
+              <div class="relative h-60"><canvas id="modePolarChart"></canvas></div>
+            </div>
+            <div class="glass-card p-5">
+              <h4 class="font-display text-sm font-bold mb-3">Spending Balance (Radar)</h4>
+              <div class="relative h-60"><canvas id="categoryRadarChart"></canvas></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================= IN / OUT LEDGER ================= -->
+        <section id="view-transactions" class="hidden space-y-4">
+          <div class="glass-card p-4 flex flex-wrap items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center gap-2 flex-1">
+              <input id="txnSearch" type="text" placeholder="Search note or category..." class="px-3 py-2 text-xs rounded-xl bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 min-w-[180px]" />
+              <select id="txnTypeFilter" class="px-3 py-2 text-xs rounded-xl bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700">
+                <option value="all">All (IN &amp; OUT)</option>
+                <option value="in">IN (Received)</option>
+                <option value="out">OUT (Spent)</option>
+              </select>
+              <select id="txnModeFilter" class="px-3 py-2 text-xs rounded-xl bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700">
+                <option value="all">All Modes</option>
+                <option value="UPI">UPI</option><option value="Cash">Cash</option><option value="Card">Card</option><option value="Bank Transfer">Bank Transfer</option>
+              </select>
+            </div>
+            <div class="flex items-center gap-2">
+              <button id="exportCsvBtn" class="px-3 py-2 rounded-xl text-xs font-bold border border-indigo-300 dark:border-indigo-700 bg-white dark:bg-slate-800">CSV Export</button>
+              <button id="ledgerInBtn" class="btn-in px-3 py-2 rounded-xl text-xs font-bold">+ IN</button>
+              <button id="ledgerOutBtn" class="btn-out px-3 py-2 rounded-xl text-xs font-bold">− OUT</button>
+            </div>
+          </div>
+          <div class="glass-card overflow-hidden">
+            <div class="overflow-x-auto">
+              <table class="txn-table w-full text-left text-xs sm:text-sm">
+                <thead class="bg-indigo-50/70 dark:bg-slate-800/80 text-[11px] uppercase tracking-wider text-slate-500 border-b border-indigo-100 dark:border-slate-700">
+                  <tr><th class="px-4 py-3">Date</th><th class="px-4 py-3">Flow</th><th class="px-4 py-3">Category &amp; Note</th><th class="px-4 py-3">Mode</th><th class="px-4 py-3 text-right">Amount</th><th class="px-4 py-3 text-right">Action</th></tr>
+                </thead>
+                <tbody id="txnTableBody" class="divide-y divide-slate-200/70 dark:divide-slate-700/50"></tbody>
+              </table>
+            </div>
+            <div id="txnEmptyState" class="py-12 text-center text-sm text-slate-500">No entries yet. Click <strong>+ IN</strong> or <strong>− OUT</strong> to add your first entry.</div>
+          </div>
+        </section>
+
+        <!-- ================= SMART ADVISOR ================= -->
+        <section id="view-advisor" class="hidden space-y-5">
+          <div class="glass-card p-5">
+            <h3 class="font-display text-base font-bold mb-1">50 / 30 / 20 Rule Analysis</h3>
+            <p class="text-xs text-slate-500 mb-4">Tracks Needs (50%), Wants (30%), and Savings (20%) against your IN entries</p>
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4" id="rule503020Grid"></div>
+            <p id="rule503020Advice" class="mt-4 text-xs sm:text-sm p-3.5 rounded-xl bg-indigo-50/70 dark:bg-indigo-950/40"></p>
+          </div>
+          <div class="glass-card p-5">
+            <h3 class="font-display text-base font-bold mb-1">Monthly Category Budgets (OUT)</h3>
+            <p class="text-xs text-slate-500 mb-4">Animated warning waves trigger at 80% and 100%+.</p>
+            <div id="categoryBudgetsList" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
+          </div>
+        </section>
+
+        <!-- ================= SAVINGS GOALS ================= -->
+        <section id="view-goals" class="hidden space-y-5">
+          <div class="glass-card p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
+            <div><h3 class="font-display text-base font-bold">Savings Goal Buckets</h3><p class="text-xs text-slate-500">Flip cards in 3D to view deposit history.</p></div>
+            <button id="addGoalBtn" class="px-4 py-2 rounded-xl text-xs font-bold bg-gradient-to-r from-violet-600 to-indigo-600 text-white">+ New Goal</button>
+          </div>
+          <div id="goalsGrid" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4"></div>
+        </section>
+
+        <!-- ================= PDF REPORT & CERTIFICATE ================= -->
+        <section id="view-reports" class="hidden space-y-5">
+          <div class="no-print glass-card p-5 flex flex-wrap items-center justify-between gap-3">
+            <div><h3 class="font-display text-base font-bold">Monthly PDF Report &amp; Savings Certificate</h3><p class="text-xs text-slate-500">Save statement as PDF or download your gold-foil Savings Certificate PNG.</p></div>
+            <div class="flex flex-wrap gap-2">
+              <button id="printPdfBtn" class="px-4 py-2 rounded-xl text-xs font-bold bg-indigo-600 text-white flex items-center gap-1.5"><i data-lucide="printer" class="w-4 h-4"></i>Print / Save PDF</button>
+              <button id="downloadCertBtn" class="btn-in px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5"><i data-lucide="award" class="w-4 h-4"></i>Download Certificate</button>
+            </div>
+          </div>
+          <div class="glass-card p-6 space-y-4">
+            <div class="flex justify-between items-start border-b border-slate-200 dark:border-slate-700 pb-3">
+              <div><h2 class="font-display text-2xl font-extrabold text-indigo-700 dark:text-indigo-400">RupeePulse Statement</h2><p id="reportMeta" class="text-xs text-slate-500">Dec 2026</p></div>
+              <div class="text-right text-xs"><strong id="reportHolderName">User</strong><p id="reportGeneratedDate" class="text-slate-500"></p></div>
+            </div>
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div class="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40"><span class="text-[11px] text-emerald-700 block">Total IN</span><strong id="repIn" class="text-lg money-num text-emerald-700">₹0</strong></div>
+              <div class="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40"><span class="text-[11px] text-rose-700 block">Total OUT</span><strong id="repOut" class="text-lg money-num text-rose-700">₹0</strong></div>
+              <div class="p-3 rounded-xl bg-indigo-50 dark:bg-indigo-950/40"><span class="text-[11px] text-indigo-700 block">Net Saved</span><strong id="repNet" class="text-lg money-num text-indigo-700">₹0</strong></div>
+              <div class="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40"><span class="text-[11px] text-amber-700 block">Savings Rate</span><strong id="repRate" class="text-lg money-num text-amber-700">0.0%</strong></div>
+            </div>
+            <div id="reportCatBreakdown" class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs"></div>
+          </div>
+          <div class="glass-card p-5 flex justify-center">
+            <canvas id="certificateCanvas" width="900" height="540" class="w-full max-w-3xl h-auto rounded-xl border border-amber-300/60 shadow-lg"></canvas>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- Mobile Bottom Nav -->
+  <nav id="mobileBottomNav" class="hidden no-print lg:hidden fixed bottom-0 inset-x-0 z-30 glass-card !rounded-none !border-x-0 !border-b-0 px-2 py-1.5">
+    <div class="grid grid-cols-5 gap-1 max-w-md mx-auto">
+      <button data-view="dashboard" class="bottom-nav-btn is-active flex flex-col items-center py-1 text-[10px]"><i data-lucide="layout-dashboard" class="w-4 h-4 mb-0.5"></i>Home</button>
+      <button data-view="analytics3d" class="bottom-nav-btn flex flex-col items-center py-1 text-[10px]"><i data-lucide="box" class="w-4 h-4 mb-0.5"></i>3D</button>
+      <button data-view="transactions" class="bottom-nav-btn flex flex-col items-center py-1 text-[10px]"><i data-lucide="arrow-left-right" class="w-4 h-4 mb-0.5"></i>IN/OUT</button>
+      <button data-view="advisor" class="bottom-nav-btn flex flex-col items-center py-1 text-[10px]"><i data-lucide="sparkles" class="w-4 h-4 mb-0.5"></i>Advisor</button>
+      <button data-view="goals" class="bottom-nav-btn flex flex-col items-center py-1 text-[10px]"><i data-lucide="target" class="w-4 h-4 mb-0.5"></i>Goals</button>
+    </div>
+  </nav>
+
+  <!-- Floating RupeeAI Chat -->
+  <button id="aiFab" class="hidden no-print fixed bottom-16 lg:bottom-6 right-5 z-40 w-14 h-14 rounded-full bg-gradient-to-br from-violet-600 via-indigo-600 to-emerald-500 text-white shadow-2xl flex items-center justify-center hover:scale-105 transition-transform" title="Ask RupeeAI">
+    <i data-lucide="bot" class="w-6 h-6"></i>
+  </button>
+
+  <div id="aiChatDrawer" class="hidden no-print fixed bottom-24 right-5 z-50 w-[92vw] max-w-sm glass-card !bg-white/95 dark:!bg-slate-900/95 shadow-2xl flex flex-col overflow-hidden" style="height: 430px;">
+    <div class="px-4 py-3 bg-gradient-to-r from-violet-600 to-indigo-600 text-white flex items-center justify-between">
+      <div class="flex items-center gap-2"><i data-lucide="bot" class="w-4 h-4"></i><strong class="text-xs">RupeeAI Insights</strong></div>
+      <button id="closeAiDrawer" class="p-1" aria-label="Close"><i data-lucide="x" class="w-4 h-4"></i></button>
+    </div>
+    <div id="aiMessages" class="flex-1 p-3.5 overflow-y-auto space-y-2 text-xs">
+      <div class="p-2.5 rounded-xl bg-violet-50 dark:bg-violet-950/50">Hi! Ask me about your IN vs OUT balance, weekly spend, or top category leak.</div>
+    </div>
+    <div class="px-3 pb-2 flex flex-wrap gap-1.5">
+      <button data-ai-q="IN vs OUT summary" class="px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">IN vs OUT</button>
+      <button data-ai-q="Where am I spending most?" class="px-2.5 py-1 rounded-full text-[10px] font-bold bg-rose-100 text-rose-800">Top Leak</button>
+      <button data-ai-q="Safe daily spend" class="px-2.5 py-1 rounded-full text-[10px] font-bold bg-indigo-100 text-indigo-800">Safe Spend</button>
+    </div>
+    <form id="aiChatForm" class="p-2.5 border-t border-slate-200 dark:border-slate-700 flex gap-2">
+      <input id="aiInput" type="text" placeholder="Ask about your money..." class="flex-1 px-3 py-2 text-xs rounded-xl bg-slate-100 dark:bg-slate-800" />
+      <button type="submit" class="px-3 py-2 rounded-xl bg-violet-600 text-white text-xs font-bold">Send</button>
+    </form>
+  </div>
+
+  <!-- IN / OUT Entry Modal -->
+  <div id="entryModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/50 backdrop-blur-sm">
+    <div class="glass-card w-full max-w-md p-6 !bg-white/95 dark:!bg-slate-900/95 shadow-2xl">
+      <div class="flex items-center justify-between mb-4"><h3 id="entryModalTitle" class="font-display text-lg font-extrabold">Add Entry</h3><button id="closeEntryModal" class="p-1 text-slate-500" aria-label="Close"><i data-lucide="x" class="w-4 h-4"></i></button></div>
+      <form id="entryForm" class="space-y-3.5">
+        <div class="grid grid-cols-2 gap-2 p-1 rounded-xl bg-slate-100 dark:bg-slate-800">
+          <button type="button" id="flowBtnIn" class="py-2.5 rounded-lg text-xs font-extrabold bg-emerald-600 text-white shadow">＋ IN (Received)</button>
+          <button type="button" id="flowBtnOut" class="py-2.5 rounded-lg text-xs font-extrabold text-slate-500">− OUT (Spent)</button>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div><label for="entryAmount" class="block text-xs font-semibold mb-1">Amount (₹)</label><input id="entryAmount" type="number" step="0.01" min="0.01" required placeholder="500" class="w-full px-3 py-2.5 text-base font-bold money-num rounded-xl bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700" /></div>
+          <div><label for="entryDate" class="block text-xs font-semibold mb-1">Date</label><input id="entryDate" type="date" required class="w-full px-3 py-2.5 text-sm money-num rounded-xl bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700" /></div>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div><label for="entryCategory" class="block text-xs font-semibold mb-1">Category</label><select id="entryCategory" class="w-full px-3 py-2.5 text-xs rounded-xl bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700"></select></div>
+          <div><label for="entryMode" class="block text-xs font-semibold mb-1">Mode</label><select id="entryMode" class="w-full px-3 py-2.5 text-xs rounded-xl bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700"><option>UPI</option><option>Cash</option><option>Card</option><option>Bank Transfer</option></select></div>
+        </div>
+        <div><label for="entryNote" class="block text-xs font-semibold mb-1">Note</label><input id="entryNote" type="text" placeholder="e.g. Salary, Groceries, Coffee..." class="w-full px-3 py-2.5 text-xs rounded-xl bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700" /></div>
+        <button type="submit" id="entrySubmitBtn" class="w-full py-3 rounded-xl text-sm font-extrabold btn-in">Save + IN Entry</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Goal Modal -->
+  <div id="goalModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/50 backdrop-blur-sm">
+    <div class="glass-card w-full max-w-md p-6 !bg-white/95 dark:!bg-slate-900/95 shadow-2xl">
+      <div class="flex items-center justify-between mb-4"><h3 class="font-display text-base font-bold">New Savings Goal</h3><button id="closeGoalModal" class="p-1 text-slate-500" aria-label="Close"><i data-lucide="x" class="w-4 h-4"></i></button></div>
+      <form id="goalForm" class="space-y-3">
+        <input id="goalName" type="text" required placeholder="Goal Name" class="w-full px-3 py-2 text-sm rounded-xl bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700" />
+        <div class="grid grid-cols-2 gap-3">
+          <input id="goalTarget" type="number" min="100" step="100" required placeholder="Target ₹" class="w-full px-3 py-2 text-sm money-num rounded-xl bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700" />
+          <input id="goalInitial" type="number" min="0" step="50" value="0" placeholder="Saved ₹" class="w-full px-3 py-2 text-sm money-num rounded-xl bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700" />
+        </div>
+        <button type="submit" class="w-full py-2.5 rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 text-white text-xs font-bold">Create Goal</button>
+      </form>
+    </div>
+  </div>
+
+  <div id="toastContainer" class="no-print fixed top-16 right-4 z-[60] space-y-2 pointer-events-none"></div>
+
+  <script>
+    (() => {
+      'use strict';
+
+      const AUTH_KEY = 'rupeepulse_v4_auth';
+      const DEFAULT_MONTH = '2026-12';
+      const OUT_CATEGORIES = [
+        { name: 'Rent & Housing', bucket: 'needs', color: '#4f46e5', hex: 0x4f46e5 },
+        { name: 'Groceries', bucket: 'needs', color: '#10b981', hex: 0x10b981 },
+        { name: 'Utilities & Bills', bucket: 'needs', color: '#06b6d4', hex: 0x06b6d4 },
+        { name: 'Transport & Fuel', bucket: 'needs', color: '#0ea5e9', hex: 0x0ea5e9 },
+        { name: 'Healthcare', bucket: 'needs', color: '#14b8a6', hex: 0x14b8a6 },
+        { name: 'Dining Out', bucket: 'wants', color: '#f43f5e', hex: 0xf43f5e },
+        { name: 'Shopping', bucket: 'wants', color: '#ec4899', hex: 0xec4899 },
+        { name: 'Entertainment', bucket: 'wants', color: '#8b5cf6', hex: 0x8b5cf6 },
+        { name: 'Tea, Coffee & Snacks', bucket: 'wants', color: '#f59e0b', hex: 0xf59e0b },
+        { name: 'Subscriptions', bucket: 'wants', color: '#f97316', hex: 0xf97316 },
+      ];
+      const IN_CATEGORIES = ['Salary', 'Freelance', 'Business', 'Pocket Money', 'Gift / Bonus', 'Refund / Cashback', 'Other IN'];
+      const CAT_META = Object.fromEntries(OUT_CATEGORIES.map(c => [c.name, c]));
+
+      function defaultBudgets() {
+        return { 'Rent & Housing': 15000, 'Groceries': 8000, 'Utilities & Bills': 3000, 'Transport & Fuel': 3000, 'Healthcare': 2000, 'Dining Out': 4000, 'Shopping': 4000, 'Entertainment': 2000, 'Tea, Coffee & Snacks': 1500, 'Subscriptions': 1000 };
+      }
+
+      function loadAuthStore() {
+        try { return JSON.parse(localStorage.getItem(AUTH_KEY)) || { users: [], currentEmail: null, theme: 'light', motionMode: 'auto' }; }
+        catch { return { users: [], currentEmail: null, theme: 'light', motionMode: 'auto' }; }
+      }
+      function saveAuthStore() { try { localStorage.setItem(AUTH_KEY, JSON.stringify(authStore)); } catch {} }
+      function userKey(email) { return `rupeepulse_v4_data_${String(email).toLowerCase()}`; }
+      function loadUserData(email) {
+        try {
+          const d = JSON.parse(localStorage.getItem(userKey(email)));
+          if (d && Array.isArray(d.transactions)) return d;
+        } catch {}
+        return { activeMonth: DEFAULT_MONTH, budgets: defaultBudgets(), goals: [], transactions: [] };
+      }
+      function saveUserData() {
+        if (!authStore.currentEmail) return;
+        try { localStorage.setItem(userKey(authStore.currentEmail), JSON.stringify(userData)); } catch {}
+      }
+
+      let authStore = loadAuthStore();
+      let userData = authStore.currentEmail ? loadUserData(authStore.currentEmail) : { activeMonth: DEFAULT_MONTH, budgets: defaultBudgets(), goals: [], transactions: [] };
+      let activeView = 'dashboard';
+      let mode3d = 'weekly';
+      let entryFlow = 'in';
+      let donutChart = null, trendChart = null, weeklyAreaChart = null, modePolarChart = null, categoryRadarChart = null;
+
+      const inr = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 });
+      const formatINR = n => inr.format(Math.round(Number(n) || 0));
+      const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+      const isReduced = () => authStore.motionMode === 'reduced' ? true : authStore.motionMode === 'on' ? false : (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+
+      function shiftMonth(ym, d) { const [y,m] = ym.split('-').map(Number); const dt = new Date(y, m-1+d, 1); return `${dt.getFullYear()}-${String(dt.getMonth()+1).padStart(2,'0')}`; }
+      function formatMonth(ym) { const [y,m] = ym.split('-').map(Number); return new Date(y, m-1, 1).toLocaleDateString('en-IN', { month:'short', year:'numeric' }); }
+      function daysInMonth(ym) { const [y,m] = ym.split('-').map(Number); return new Date(y, m, 0).getDate(); }
+      function getCurrentUser() { return authStore.users.find(u => u.email === authStore.currentEmail) || { name: 'User', email: authStore.currentEmail || '' }; }
+
+      function applyThemeMotion() {
+        document.documentElement.classList.toggle('dark', authStore.theme === 'dark');
+        document.body.classList.toggle('motion-paused', isReduced());
+        const ti = document.getElementById('themeIcon'); if (ti) ti.setAttribute('data-lucide', authStore.theme === 'dark' ? 'sun' : 'moon');
+        const mi = document.getElementById('motionIcon'); if (mi) mi.setAttribute('data-lucide', isReduced() ? 'pause-circle' : 'sparkles');
+        if (window.lucide) lucide.createIcons();
+      }
+      function toast(msg, kind = 'in') {
+        const box = document.getElementById('toastContainer');
+        const el = document.createElement('div');
+        const bg = kind === 'out' ? 'bg-gradient-to-r from-rose-600 to-orange-500' : kind === 'info' ? 'bg-indigo-600' : 'bg-gradient-to-r from-emerald-600 to-teal-500';
+        el.className = `pointer-events-auto px-4 py-2.5 rounded-xl text-xs font-bold text-white shadow-xl transition-all duration-300 translate-y-2 opacity-0 ${bg}`;
+        el.textContent = msg; box.appendChild(el);
+        requestAnimationFrame(() => el.classList.remove('translate-y-2', 'opacity-0'));
+        setTimeout(() => { el.classList.add('opacity-0'); setTimeout(() => el.remove(), 300); }, 2400);
+      }
+      function celebrate() { if (!isReduced() && typeof confetti === 'function') confetti({ particleCount: 45, spread: 60, origin: { y: 0.7 } }); }
+
+      // ===== AUTH FLOW =====
+      let authMode = 'login';
+      function setAuthMode(mode) {
+        authMode = mode;
+        const reg = mode === 'register';
+        document.getElementById('regNameGroup').classList.toggle('hidden', !reg);
+        document.getElementById('authHeading').textContent = reg ? 'Create your fresh account' : 'Welcome back';
+        document.getElementById('authSubtext').textContent = reg ? 'Starts completely fresh at ₹0 with zero pre-loaded data' : 'Sign in to access your personal RupeePulse ledger';
+        document.getElementById('authSubmitBtn').textContent = reg ? 'Create Account & Start' : 'Sign In';
+        document.getElementById('tabLogin').className = reg ? 'py-2 rounded-lg text-xs font-bold text-slate-500' : 'py-2 rounded-lg text-xs font-bold bg-white dark:bg-slate-700 text-indigo-700 dark:text-white shadow-sm';
+        document.getElementById('tabRegister').className = reg ? 'py-2 rounded-lg text-xs font-bold bg-white dark:bg-slate-700 text-indigo-700 dark:text-white shadow-sm' : 'py-2 rounded-lg text-xs font-bold text-slate-500';
+        document.getElementById('authError').classList.add('hidden');
+      }
+
+      function enterApp() {
+        const u = getCurrentUser();
+        document.getElementById('loginScreen').classList.add('hidden');
+        document.getElementById('appShell').classList.remove('hidden');
+        document.getElementById('mobileBottomNav').classList.remove('hidden');
+        document.getElementById('aiFab').classList.remove('hidden');
+        document.getElementById('sidebarUserName').textContent = u.name;
+        document.getElementById('sidebarUserEmail').textContent = u.email;
+        document.getElementById('userAvatar').textContent = u.name.split(' ').map(w => w[0]).join('').slice(0,2).toUpperCase();
+        initVault();
+        init3DAnalytics();
+        setView(activeView);
+        renderAll();
+      }
+      function exitToLogin() {
+        authStore.currentEmail = null; saveAuthStore();
+        document.getElementById('appShell').classList.add('hidden');
+        document.getElementById('mobileBottomNav').classList.add('hidden');
+        document.getElementById('aiFab').classList.add('hidden');
+        document.getElementById('aiChatDrawer').classList.add('hidden');
+        document.getElementById('loginScreen').classList.remove('hidden');
+      }
+
+      // ===== METRICS =====
+      function computeMetrics(ym) {
+        const txns = userData.transactions.filter(t => t.date && t.date.startsWith(ym));
+        let totalIn = 0, totalOut = 0, inCount = 0, outCount = 0, needs = 0, wants = 0;
+        const byCat = {}, byMode = { UPI: 0, Cash: 0, Card: 0, 'Bank Transfer': 0 }, dailyIn = {}, dailyOut = {};
+        const weekIn = [0,0,0,0,0,0,0], weekOut = [0,0,0,0,0,0,0]; // Mon=0..Sun=6
+        for (const t of txns) {
+          const amt = Number(t.amount) || 0;
+          const d = Number(t.date.slice(8, 10));
+          const dt = new Date(`${t.date}T12:00:00`);
+          const wd = (dt.getDay() + 6) % 7;
+          if (t.flow === 'in') { totalIn += amt; inCount++; dailyIn[d] = (dailyIn[d]||0) + amt; weekIn[wd] += amt; }
+          else {
+            totalOut += amt; outCount++; dailyOut[d] = (dailyOut[d]||0) + amt; weekOut[wd] += amt;
+            byCat[t.category] = (byCat[t.category]||0) + amt;
+            byMode[t.mode] = (byMode[t.mode]||0) + amt;
+            if (CAT_META[t.category]?.bucket === 'needs') needs += amt; else wants += amt;
+          }
+        }
+        const net = totalIn - totalOut;
+        const rate = totalIn > 0 ? (net / totalIn) * 100 : 0;
+        const totalBudget = Object.values(userData.budgets).reduce((a, b) => a + (Number(b)||0), 0);
+        const budgetRatio = totalBudget > 0 ? (totalOut / totalBudget) * 100 : 0;
+        const totalDays = daysInMonth(ym);
+        const daysLeft = Math.max(1, totalDays - 29);
+        const budgetLeft = Math.max(0, totalBudget - totalOut);
+        const alerts = Object.entries(userData.budgets).map(([cat, lim]) => ({ cat, lim, spent: byCat[cat]||0, pct: lim > 0 ? ((byCat[cat]||0)/lim)*100 : 0 })).filter(a => a.pct >= 80);
+        return { txns, totalIn, totalOut, inCount, outCount, net, rate, needs, wants, byCat, byMode, dailyIn, dailyOut, weekIn, weekOut, totalBudget, budgetRatio, budgetLeft, daysLeft, totalDays, safeDaily: budgetLeft / daysLeft, alerts };
+      }
+
+      function setView(v) {
+        activeView = v;
+        ['dashboard', 'analytics3d', 'transactions', 'advisor', 'goals', 'reports'].forEach(id => {
+          document.getElementById(`view-${id}`)?.classList.toggle('hidden', id !== v);
+        });
+        document.querySelectorAll('.nav-btn, .bottom-nav-btn').forEach(b => b.classList.toggle('is-active', b.dataset.view === v));
+        const titles = {
+          dashboard: ['Dashboard', 'IN (received) vs OUT (spent) overview & 3D vault'],
+          analytics3d: ['3D Analytics', 'Interactive weekly & monthly 3D spent visualization'],
+          transactions: ['IN / OUT Ledger', 'All your entries & CSV export'],
+          advisor: ['Smart Advisor', '50/30/20 split & category budget waves'],
+          goals: ['Savings Goals', '3D flip goal buckets'],
+          reports: ['PDF & Certificate', 'Monthly statement & downloadable Savings Certificate']
+        };
+        document.getElementById('pageTitle').textContent = titles[v][0];
+        document.getElementById('pageSubtitle').textContent = titles[v][1];
+        const m = computeMetrics(userData.activeMonth);
+        if (v === 'dashboard') renderDashboardCharts(m);
+        if (v === 'analytics3d') { resize3DAnalytics(); rebuild3DBars(m); renderAnalyticsCharts(m); }
+        if (v === 'reports') renderCertificate(m);
+        if (window.lucide) lucide.createIcons();
+      }
+
+      function renderAll() {
+        if (document.getElementById('appShell').classList.contains('hidden')) return;
+        const m = computeMetrics(userData.activeMonth);
+        document.getElementById('currentMonthLabel').textContent = formatMonth(userData.activeMonth);
+        document.getElementById('sidebarTxnCount').textContent = m.txns.length;
+        const ab = document.getElementById('sidebarAlertBadge'); ab.textContent = m.alerts.length; ab.classList.toggle('hidden', m.alerts.length === 0);
+
+        document.getElementById('freshWelcomeCard').classList.toggle('hidden', m.txns.length > 0);
+        document.getElementById('kpiIncome').textContent = formatINR(m.totalIn);
+        document.getElementById('kpiInCount').textContent = `${m.inCount} IN entries`;
+        document.getElementById('kpiExpenses').textContent = formatINR(m.totalOut);
+        document.getElementById('kpiOutCount').textContent = `${m.outCount} OUT entries`;
+        document.getElementById('kpiNetSavings').textContent = formatINR(m.net);
+        document.getElementById('kpiSavingsRate').textContent = `${m.rate.toFixed(1)}%`;
+
+        document.getElementById('safeSpendDaily').textContent = formatINR(m.safeDaily);
+        document.getElementById('safeTotalBudget').textContent = formatINR(m.totalBudget);
+        document.getElementById('safeBudgetLeft').textContent = formatINR(m.budgetLeft);
+        document.getElementById('safeDaysLeft').textContent = `${m.daysLeft}d`;
+        const bar = document.getElementById('safeSpendBar'); bar.style.width = `${Math.min(100, m.budgetRatio)}%`;
+        bar.className = 'h-full rounded-full transition-all duration-500 ' + (m.budgetRatio >= 100 ? 'budget-wave-rose budget-bar-fill--warn' : m.budgetRatio >= 80 ? 'budget-wave-amber budget-bar-fill--warn' : 'bg-gradient-to-r from-emerald-500 via-teal-500 to-indigo-500');
+        document.getElementById('safeSpendStatus').textContent = m.txns.length === 0 ? 'Fresh Start' : m.budgetRatio >= 100 ? 'Over Budget' : m.budgetRatio >= 80 ? 'Caution 80%+' : 'On Track';
+        document.getElementById('vaultRatioPill').textContent = `${Math.round(m.budgetRatio)}% used`;
+        updateVault(m.rate, m.budgetRatio);
+
+        renderDashboardCharts(m);
+        renderLedger(m);
+        renderAdvisor(m);
+        renderGoals();
+        renderReport(m);
+        renderCertificate(m);
+        if (activeView === 'analytics3d') { rebuild3DBars(m); renderAnalyticsCharts(m); }
+        if (window.lucide) lucide.createIcons();
+      }
+
+      function renderDashboardCharts(m) {
+        const dEl = document.getElementById('categoryDonutChart'), tEl = document.getElementById('dailyTrendChart');
+        if (!dEl || !tEl || typeof Chart === 'undefined') return;
+        const dark = authStore.theme === 'dark', txt = dark ? '#cbd5e1' : '#334155', grid = dark ? 'rgba(148,163,184,0.12)' : 'rgba(15,23,42,0.06)';
+        const entries = Object.entries(m.byCat).sort((a, b) => b[1] - a[1]);
+        if (donutChart) donutChart.destroy();
+        donutChart = new Chart(dEl, {
+          type: 'doughnut',
+          data: { labels: entries.length ? entries.map(e => e[0]) : ['No OUT yet'], datasets: [{ data: entries.length ? entries.map(e => e[1]) : [1], backgroundColor: entries.length ? entries.map(([c]) => CAT_META[c]?.color || '#64748b') : ['#e2e8f0'], borderWidth: 2, borderColor: dark ? '#0f172a' : '#fff' }] },
+          options: { responsive: true, maintainAspectRatio: false, cutout: '64%', plugins: { legend: { position: 'right', labels: { color: txt, boxWidth: 10, font: { size: 11 } } } } }
+        });
+        const labels = [], dIn = [], dOut = [];
+        for (let d = 1; d <= m.totalDays; d++) { labels.push(d); dIn.push(m.dailyIn[d]||0); dOut.push(m.dailyOut[d]||0); }
+        if (trendChart) trendChart.destroy();
+        trendChart = new Chart(tEl, {
+          type: 'bar',
+          data: { labels, datasets: [{ label: 'IN', data: dIn, backgroundColor: 'rgba(16,185,129,0.75)', borderRadius: 4 }, { label: 'OUT', data: dOut, backgroundColor: 'rgba(244,63,94,0.75)', borderRadius: 4 }] },
+          options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { labels: { color: txt, boxWidth: 10 } } }, scales: { x: { grid: { display: false }, ticks: { color: txt, maxTicksLimit: 10 } }, y: { grid: { color: grid }, ticks: { color: txt, callback: v => v >= 1000 ? `₹${(v/1000).toFixed(0)}k` : `₹${v}` } } } }
+        });
+      }
+
+      function renderAnalyticsCharts(m) {
+        if (typeof Chart === 'undefined') return;
+        const dark = authStore.theme === 'dark', txt = dark ? '#cbd5e1' : '#334155', grid = dark ? 'rgba(148,163,184,0.12)' : 'rgba(15,23,42,0.08)';
+        const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+        if (weeklyAreaChart) weeklyAreaChart.destroy();
+        weeklyAreaChart = new Chart(document.getElementById('weeklyAreaChart'), {
+          type: 'line',
+          data: { labels: days, datasets: [{ label: 'IN', data: m.weekIn, borderColor: '#10b981', backgroundColor: 'rgba(16,185,129,0.18)', fill: true, tension: 0.4 }, { label: 'OUT', data: m.weekOut, borderColor: '#f43f5e', backgroundColor: 'rgba(244,63,94,0.18)', fill: true, tension: 0.4 }] },
+          options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { labels: { color: txt, boxWidth: 10 } } }, scales: { x: { ticks: { color: txt }, grid: { display: false } }, y: { ticks: { color: txt }, grid: { color: grid } } } }
+        });
+
+        const modes = ['UPI', 'Cash', 'Card', 'Bank Transfer'];
+        const modeVals = modes.map(k => m.byMode[k] || 0);
+        if (modePolarChart) modePolarChart.destroy();
+        modePolarChart = new Chart(document.getElementById('modePolarChart'), {
+          type: 'polarArea',
+          data: { labels: modes, datasets: [{ data: modeVals.some(v => v > 0) ? modeVals : [1,1,1,1], backgroundColor: ['rgba(16,185,129,0.65)','rgba(245,158,11,0.65)','rgba(99,102,241,0.65)','rgba(244,63,94,0.65)'] }] },
+          options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom', labels: { color: txt, boxWidth: 10, font: { size: 10 } } } }, scales: { r: { ticks: { display: false }, grid: { color: grid } } } }
+        });
+
+        const rcats = OUT_CATEGORIES.slice(0, 6);
+        if (categoryRadarChart) categoryRadarChart.destroy();
+        categoryRadarChart = new Chart(document.getElementById('categoryRadarChart'), {
+          type: 'radar',
+          data: { labels: rcats.map(c => c.name.split(' ')[0]), datasets: [{ label: 'OUT ₹', data: rcats.map(c => m.byCat[c.name] || 0), borderColor: '#8b5cf6', backgroundColor: 'rgba(139,92,246,0.22)' }] },
+          options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { labels: { color: txt, boxWidth: 10 } } }, scales: { r: { ticks: { display: false }, pointLabels: { color: txt, font: { size: 10 } }, grid: { color: grid } } } }
+        });
+      }
+
+      // ===== INTERACTIVE THREE.JS 3D WEEKLY & MONTHLY BAR CHART =====
+      let aScene, aCam, aRend, aGroup, aInit = false, aRotY = -0.35, aRotX = 0.25, aDrag = false, aLastX = 0, aLastY = 0;
+      function init3DAnalytics() {
+        if (aInit) return;
+        const stage = document.getElementById('chart3dStage');
+        if (!stage || typeof THREE === 'undefined') return;
+        aInit = true;
+        aScene = new THREE.Scene();
+        aCam = new THREE.PerspectiveCamera(40, (stage.clientWidth || 640) / (stage.clientHeight || 340), 0.1, 100);
+        aCam.position.set(0, 6.2, 13.5);
+        aCam.lookAt(0, 1.4, 0);
+        aRend = new THREE.WebGLRenderer({ alpha: true, antialias: true, powerPreference: 'low-power' });
+        aRend.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+        aRend.setSize(stage.clientWidth || 640, stage.clientHeight || 340);
+        stage.appendChild(aRend.domElement);
+
+        aScene.add(new THREE.AmbientLight(0xffffff, 0.72));
+        const key = new THREE.DirectionalLight(0xffffff, 1.0); key.position.set(8, 12, 10); aScene.add(key);
+        const rim = new THREE.PointLight(0x38bdf8, 0.9, 40); rim.position.set(-8, 6, -6); aScene.add(rim);
+
+        aGroup = new THREE.Group();
+        aScene.add(aGroup);
+
+        stage.addEventListener('pointerdown', e => { aDrag = true; aLastX = e.clientX; aLastY = e.clientY; });
+        window.addEventListener('pointerup', () => { aDrag = false; });
+        window.addEventListener('pointermove', e => {
+          if (!aDrag) return;
+          aRotY += (e.clientX - aLastX) * 0.008;
+          aRotX = Math.max(-0.15, Math.min(0.75, aRotX + (e.clientY - aLastY) * 0.005));
+          aLastX = e.clientX; aLastY = e.clientY;
+        });
+        window.addEventListener('resize', resize3DAnalytics);
+
+        (function loop() {
+          requestAnimationFrame(loop);
+          if (document.hidden || activeView !== 'analytics3d') return;
+          if (!aDrag && !isReduced()) aRotY += 0.0025;
+          aGroup.rotation.y = aRotY;
+          aGroup.rotation.x = aRotX;
+          aRend.render(aScene, aCam);
+        })();
+      }
+      function resize3DAnalytics() {
+        const stage = document.getElementById('chart3dStage');
+        if (!stage || !aRend || !aCam) return;
+        const w = stage.clientWidth || 640, h = stage.clientHeight || 340;
+        aCam.aspect = w / h; aCam.updateProjectionMatrix(); aRend.setSize(w, h);
+      }
+      function rebuild3DBars(m) {
+        if (!aGroup) return;
+        while (aGroup.children.length) aGroup.remove(aGroup.children[0]);
+
+        // Floor grid plate
+        const plate = new THREE.Mesh(new THREE.BoxGeometry(11.6, 0.16, 4.4), new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.4, roughness: 0.55 }));
+        plate.position.y = -0.08; aGroup.add(plate);
+        const grid = new THREE.GridHelper(11.4, 14, 0x6366f1, 0x334155); grid.position.y = 0.01; aGroup.add(grid);
+
+        const legend = document.getElementById('chart3dLegendRow');
+        const emptyHint = document.getElementById('chart3dEmptyHint');
+
+        if (mode3d === 'weekly') {
+          document.getElementById('stage3dTitle').textContent = '3D Weekly IN (Emerald) vs OUT (Coral) — Mon to Sun';
+          const maxV = Math.max(100, ...m.weekIn, ...m.weekOut);
+          const days = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
+          const hasAny = m.weekIn.some(v => v > 0) || m.weekOut.some(v => v > 0);
+          emptyHint.classList.toggle('hidden', hasAny);
+          document.getElementById('stage3dSummary').textContent = `Weekly IN ${formatINR(m.totalIn)} · OUT ${formatINR(m.totalOut)}`;
+          days.forEach((d, i) => {
+            const x = -4.5 + i * 1.5;
+            const hIn = hasAny ? Math.max(0.18, (m.weekIn[i] / maxV) * 4.4) : 0.18;
+            const hOut = hasAny ? Math.max(0.18, (m.weekOut[i] / maxV) * 4.4) : 0.18;
+            const bIn = new THREE.Mesh(new THREE.BoxGeometry(0.62, hIn, 0.72), new THREE.MeshStandardMaterial({ color: 0x10b981, metalness: 0.3, roughness: 0.35 }));
+            bIn.position.set(x, hIn / 2, -0.58); aGroup.add(bIn);
+            const bOut = new THREE.Mesh(new THREE.BoxGeometry(0.62, hOut, 0.72), new THREE.MeshStandardMaterial({ color: 0xf43f5e, metalness: 0.3, roughness: 0.35 }));
+            bOut.position.set(x, hOut / 2, 0.58); aGroup.add(bOut);
+          });
+          legend.innerHTML = days.map((d, i) => `<div class="p-2 rounded-lg bg-slate-100/80 dark:bg-slate-800/60 text-center"><strong>${d}</strong><div class="text-emerald-600">+${formatINR(m.weekIn[i])}</div><div class="text-rose-600">−${formatINR(m.weekOut[i])}</div></div>`).join('');
+        } else {
+          document.getElementById('stage3dTitle').textContent = '3D Monthly OUT Pillars by Category';
+          const cats = OUT_CATEGORIES.slice(0, 7);
+          const vals = cats.map(c => m.byCat[c.name] || 0);
+          const maxV = Math.max(100, ...vals);
+          const hasAny = vals.some(v => v > 0);
+          emptyHint.classList.toggle('hidden', hasAny);
+          document.getElementById('stage3dSummary').textContent = `Monthly OUT ${formatINR(m.totalOut)}`;
+          cats.forEach((c, i) => {
+            const x = -4.5 + i * 1.5;
+            const h = hasAny ? Math.max(0.2, (vals[i] / maxV) * 4.8) : 0.2;
+            const cyl = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.52, h, 28), new THREE.MeshStandardMaterial({ color: c.hex, metalness: 0.35, roughness: 0.3 }));
+            cyl.position.set(x, h / 2, 0); aGroup.add(cyl);
+          });
+          legend.innerHTML = cats.map((c, i) => `<div class="p-2 rounded-lg bg-slate-100/80 dark:bg-slate-800/60 text-center"><span class="inline-block w-2 h-2 rounded-full mr-1" style="background:${c.color}"></span><strong>${esc(c.name.split(' ')[0])}</strong><div class="font-bold">${formatINR(vals[i])}</div></div>`).join('');
+        }
+      }
+
+      function renderLedger(m) {
+        const q = document.getElementById('txnSearch').value.trim().toLowerCase();
+        const tf = document.getElementById('txnTypeFilter').value;
+        const mf = document.getElementById('txnModeFilter').value;
+        const list = m.txns.filter(t => (tf === 'all' || t.flow === tf) && (mf === 'all' || t.mode === mf) && (!q || `${t.category} ${t.note||''}`.toLowerCase().includes(q))).sort((a, b) => b.date.localeCompare(a.date));
+        document.getElementById('txnEmptyState').classList.toggle('hidden', list.length > 0);
+        document.getElementById('txnTableBody').innerHTML = list.map(t => `
+          <tr class="hover:bg-indigo-500/5">
+            <td class="px-4 py-3 money-num whitespace-nowrap text-slate-500">${esc(t.date)}</td>
+            <td class="px-4 py-3"><span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold ${t.flow === 'in' ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'}">${t.flow === 'in' ? 'IN' : 'OUT'}</span></td>
+            <td class="px-4 py-3"><p class="font-semibold">${esc(t.category)}</p><p class="text-[11px] text-slate-500">${esc(t.note||'—')}</p></td>
+            <td class="px-4 py-3 text-xs">${esc(t.mode)}</td>
+            <td class="px-4 py-3 text-right font-extrabold money-num whitespace-nowrap ${t.flow === 'in' ? 'text-emerald-600' : 'text-rose-600'}">${t.flow === 'in' ? '+' : '−'}${formatINR(t.amount)}</td>
+            <td class="px-4 py-3 text-right"><button data-del-id="${esc(t.id)}" class="p-1.5 text-slate-400 hover:text-rose-600"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button></td>
+          </tr>`).join('');
+      }
+
+      function renderAdvisor(m) {
+        const inc = m.totalIn || 0;
+        const np = inc > 0 ? (m.needs / inc) * 100 : 0, wp = inc > 0 ? (m.wants / inc) * 100 : 0, sp = inc > 0 ? Math.max(0, (m.net / inc) * 100) : 0;
+        document.getElementById('rule503020Grid').innerHTML = [
+          { label: 'Needs', val: m.needs, pct: np, target: 50, color: '#4f46e5' },
+          { label: 'Wants', val: m.wants, pct: wp, target: 30, color: '#f43f5e' },
+          { label: 'Savings', val: Math.max(0, m.net), pct: sp, target: 20, color: '#10b981' },
+        ].map(r => `<div class="p-4 rounded-xl bg-slate-100/70 dark:bg-slate-800/60"><div class="flex justify-between text-xs font-bold mb-1"><span>${r.label}</span><span class="money-num">${r.pct.toFixed(1)}% / ${r.target}%</span></div><div class="font-display text-xl font-extrabold money-num mb-2">${formatINR(r.val)}</div><div class="h-2.5 rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden"><div class="h-full" style="width:${Math.min(100, r.pct)}%; background:${r.color}"></div></div></div>`).join('');
+        document.getElementById('rule503020Advice').textContent = inc === 0 ? 'Add your first + IN entry to unlock personalized 50/30/20 guidance!' : (sp >= 20 && wp <= 30 ? 'Awesome discipline! You are hitting the 50/30/20 target.' : `Aim for Wants ≤ 30% (currently ${wp.toFixed(1)}%) and Savings ≥ 20% (currently ${sp.toFixed(1)}%).`);
+        document.getElementById('categoryBudgetsList').innerHTML = OUT_CATEGORIES.map(c => {
+          const lim = Number(userData.budgets[c.name]) || 0, spnt = m.byCat[c.name] || 0, pct = lim > 0 ? (spnt / lim) * 100 : 0;
+          const wave = pct >= 100 ? 'budget-wave-rose budget-bar-fill--warn' : pct >= 80 ? 'budget-wave-amber budget-bar-fill--warn' : '';
+          return `<div class="p-3.5 rounded-xl bg-slate-100/60 dark:bg-slate-800/50"><div class="flex justify-between items-center text-xs mb-2"><span class="font-bold">${esc(c.name)}</span><label class="text-slate-500">₹<input type="number" min="0" step="100" data-bcat="${esc(c.name)}" value="${lim}" class="ml-1 w-20 px-1.5 py-0.5 text-right money-num rounded bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600" /></label></div><div class="h-2.5 rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden mb-1"><div class="h-full ${wave}" style="width:${Math.min(100, pct)}%; ${pct < 80 ? `background:${c.color}` : ''}"></div></div><div class="flex justify-between text-[11px] money-num"><span>${formatINR(spnt)}</span><span class="font-bold">${Math.round(pct)}%</span></div></div>`;
+        }).join('');
+      }
+
+      function renderGoals() {
+        const gEl = document.getElementById('goalsGrid');
+        if (!userData.goals.length) { gEl.innerHTML = `<div class="col-span-full glass-card p-10 text-center text-sm text-slate-500">No savings goals yet. Click <strong>+ New Goal</strong> to start!</div>`; return; }
+        gEl.innerHTML = userData.goals.map(g => {
+          const pct = g.target > 0 ? Math.min(100, (g.saved / g.target) * 100) : 0;
+          return `<div class="flip-scene" id="gs-${esc(g.id)}"><div class="flip-card min-h-[205px]"><div class="flip-face glass-card tilt-card p-5 flex flex-col justify-between min-h-[205px]"><div><div class="flex justify-between mb-2"><h4 class="font-display font-bold text-sm">${esc(g.name)}</h4><button data-gf="${esc(g.id)}" class="p-1 rounded bg-slate-100 dark:bg-slate-800"><i data-lucide="rotate-cw" class="w-3.5 h-3.5"></i></button></div><div class="flex justify-between items-baseline mb-2"><strong class="font-display text-xl money-num">${formatINR(g.saved)}</strong><span class="text-xs money-num text-slate-500">of ${formatINR(g.target)}</span></div><div class="h-2.5 rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden"><div class="h-full bg-gradient-to-r from-emerald-500 to-indigo-500" style="width:${pct}%"></div></div></div><div class="flex gap-2 pt-3 border-t border-slate-200/70"><button data-gd="${esc(g.id)}" data-amt="500" class="btn-in flex-1 py-1.5 rounded-lg text-[11px] font-bold">+₹500</button><button data-gd="${esc(g.id)}" data-amt="2000" class="flex-1 py-1.5 rounded-lg text-[11px] font-bold bg-indigo-600 text-white">+₹2,000</button></div></div><div class="flip-face flip-face--back glass-card p-5 flex flex-col justify-between min-h-[205px]"><div><div class="flex justify-between mb-2"><strong class="text-xs">Deposits</strong><button data-gf="${esc(g.id)}" class="p-1"><i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i></button></div><div class="space-y-1 text-xs">${(g.deposits||[]).slice(0,4).map(d => `<div class="flex justify-between"><span>${esc(d.date)}</span><strong class="text-emerald-600">+${formatINR(d.amount)}</strong></div>`).join('') || '<p class="text-slate-500">No deposits yet.</p>'}</div></div><button data-gdel="${esc(g.id)}" class="text-[11px] font-bold text-rose-600 text-left">Delete Goal</button></div></div></div>`;
+        }).join('');
+        attachTilt();
+        if (window.lucide) lucide.createIcons();
+      }
+
+      function renderReport(m) {
+        const u = getCurrentUser();
+        document.getElementById('reportMeta').textContent = `Period: ${formatMonth(userData.activeMonth)}`;
+        document.getElementById('reportHolderName').textContent = u.name;
+        document.getElementById('reportGeneratedDate').textContent = new Date().toLocaleDateString('en-IN');
+        document.getElementById('repIn').textContent = formatINR(m.totalIn);
+        document.getElementById('repOut').textContent = formatINR(m.totalOut);
+        document.getElementById('repNet').textContent = formatINR(m.net);
+        document.getElementById('repRate').textContent = `${m.rate.toFixed(1)}%`;
+        const cats = Object.entries(m.byCat).sort((a, b) => b[1] - a[1]);
+        document.getElementById('reportCatBreakdown').innerHTML = cats.length ? cats.map(([c, a]) => `<div class="flex justify-between p-2 rounded-lg bg-slate-100/80 dark:bg-slate-800/60"><span>${esc(c)}</span><strong class="money-num">${formatINR(a)}</strong></div>`).join('') : '<p class="text-slate-500">No OUT transactions yet.</p>';
+      }
+
+      function renderCertificate(m = computeMetrics(userData.activeMonth)) {
+        const c = document.getElementById('certificateCanvas'); if (!c) return;
+        const ctx = c.getContext('2d'), W = c.width, H = c.height, u = getCurrentUser();
+        const grad = ctx.createLinearGradient(0, 0, W, H);
+        grad.addColorStop(0, '#0f172a'); grad.addColorStop(0.5, '#1e1b4b'); grad.addColorStop(1, '#064e3b');
+        ctx.fillStyle = grad; ctx.fillRect(0, 0, W, H);
+        ctx.strokeStyle = '#fbbf24'; ctx.lineWidth = 8; ctx.strokeRect(22, 22, W-44, H-44);
+        ctx.textAlign = 'center'; ctx.fillStyle = '#fbbf24'; ctx.font = 'bold 18px Inter, sans-serif';
+        ctx.fillText('RUPEEPULSE OFFICIAL SAVINGS CERTIFICATE', W/2, 95);
+        ctx.fillStyle = '#ffffff'; ctx.font = 'bold 46px Plus Jakarta Sans, sans-serif';
+        ctx.fillText(u.name || 'RupeePulse Member', W/2, 215);
+        ctx.fillStyle = '#34d399'; ctx.font = 'bold 54px Plus Jakarta Sans, sans-serif';
+        ctx.fillText(formatINR(Math.max(0, m.net)), W/2, 330);
+        ctx.fillStyle = '#fbbf24'; ctx.font = 'bold 20px Inter, sans-serif';
+        ctx.fillText(`${formatMonth(userData.activeMonth)}  ·  ${m.rate.toFixed(1)}% Savings Rate`, W/2, 390);
+      }
+
+      // ===== FULL-SCREEN 3D BACKGROUND + VAULT =====
+      function initBg3D() {
+        const canvas = document.getElementById('bg3dCanvas'); if (!canvas || typeof THREE === 'undefined') return;
+        try {
+          const s = new THREE.Scene(), cam = new THREE.PerspectiveCamera(55, window.innerWidth/window.innerHeight, 0.1, 100); cam.position.z = 16;
+          const r = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: 'low-power' });
+          r.setPixelRatio(Math.min(window.devicePixelRatio||1, 2)); r.setSize(window.innerWidth, window.innerHeight);
+          s.add(new THREE.AmbientLight(0xffffff, 0.85));
+          const p1 = new THREE.PointLight(0x10b981, 1.4, 50); p1.position.set(10,8,10); s.add(p1);
+          const p2 = new THREE.PointLight(0xf43f5e, 1.2, 50); p2.position.set(-10,-6,8); s.add(p2);
+          const colors = [0x10b981, 0x6366f1, 0xf43f5e, 0xf59e0b, 0x06b6d4, 0x8b5cf6];
+          const geos = [new THREE.TorusGeometry(0.9,0.24,14,32), new THREE.OctahedronGeometry(0.85), new THREE.CylinderGeometry(0.7,0.7,0.16,24)];
+          const shapes = Array.from({ length: 14 }, (_, i) => {
+            const m = new THREE.Mesh(geos[i%3], new THREE.MeshStandardMaterial({ color: colors[i%6], transparent: true, opacity: 0.22, metalness: 0.45, roughness: 0.3 }));
+            m.position.set((Math.random()-0.5)*28, (Math.random()-0.5)*16, (Math.random()-0.5)*8-2);
+            m.userData = { rx: (Math.random()-0.5)*0.012, ry: (Math.random()-0.5)*0.014, oy: m.position.y, ph: Math.random()*6.28 };
+            s.add(m); return m;
+          });
+          let mx = 0, my = 0, t = 0;
+          window.addEventListener('pointermove', e => { mx = e.clientX/window.innerWidth - 0.5; my = e.clientY/window.innerHeight - 0.5; }, { passive: true });
+          window.addEventListener('resize', () => { cam.aspect = window.innerWidth/window.innerHeight; cam.updateProjectionMatrix(); r.setSize(window.innerWidth, window.innerHeight); });
+          (function loop() {
+            requestAnimationFrame(loop); if (document.hidden || isReduced()) return;
+            t += 0.012; cam.position.x += (mx*2.6 - cam.position.x)*0.03; cam.position.y += (-my*1.8 - cam.position.y)*0.03; cam.lookAt(0,0,0);
+            for (const sh of shapes) { sh.rotation.x += sh.userData.rx; sh.rotation.y += sh.userData.ry; sh.position.y = sh.userData.oy + Math.sin(t + sh.userData.ph)*0.5; }
+            r.render(s, cam);
+          })();
+        } catch {}
+      }
+
+      let vInit = false, vCoins = [], vBud = 0, vGroup = null, vRend = null, vScene = null, vCam = null;
+      function initVault() {
+        if (vInit) return; const c = document.getElementById('vaultCanvasContainer'); if (!c || typeof THREE === 'undefined') return;
+        try {
+          vInit = true; vScene = new THREE.Scene(); vCam = new THREE.PerspectiveCamera(36, (c.clientWidth||300)/(c.clientHeight||176), 0.1, 100);
+          vCam.position.set(0, 2.8, 6.2); vCam.lookAt(0, 1, 0);
+          vRend = new THREE.WebGLRenderer({ alpha: true, antialias: true, powerPreference: 'low-power' });
+          vRend.setPixelRatio(Math.min(window.devicePixelRatio||1, 2)); vRend.setSize(c.clientWidth||300, c.clientHeight||176); c.appendChild(vRend.domElement);
+          vScene.add(new THREE.AmbientLight(0xffffff, 0.85)); const dl = new THREE.DirectionalLight(0xffffff, 0.9); dl.position.set(4,7,5); vScene.add(dl);
+          vGroup = new THREE.Group(); vScene.add(vGroup);
+          const base = new THREE.Mesh(new THREE.CylinderGeometry(1.7,1.85,0.22,32), new THREE.MeshStandardMaterial({ color: 0x312e81, metalness: 0.5, roughness: 0.3 })); base.position.y = 0.11; vGroup.add(base);
+          const geo = new THREE.CylinderGeometry(1.05,1.05,0.18,32);
+          for (let i = 0; i < 12; i++) { const coin = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: i%2===0 ? 0x10b981 : 0xfbbf24, metalness: 0.65, roughness: 0.22 })); coin.position.y = 0.31 + i*0.195; coin.visible = i < 2; vGroup.add(coin); vCoins.push(coin); }
+          (function loop() { requestAnimationFrame(loop); if (document.hidden || isReduced() || !vGroup) return; vGroup.rotation.y += 0.01; vGroup.rotation.z += (Math.max(-0.22, Math.min(0.25, (vBud-55)*0.003)) - vGroup.rotation.z)*0.06; vRend.render(vScene, vCam); })();
+        } catch {}
+      }
+      function updateVault(rate, bud) {
+        vBud = bud; const cnt = Math.max(1, Math.min(12, Math.round((Math.max(0, rate)/50)*12)));
+        vCoins.forEach((c, i) => { c.visible = i < cnt; c.material.color.setHex(bud >= 100 ? 0xf43f5e : bud >= 80 ? 0xf59e0b : (i%2===0 ? 0x10b981 : 0xfbbf24)); });
+      }
+      function attachTilt() {
+        document.querySelectorAll('.tilt-card').forEach(card => {
+          if (card.dataset.tb) return; card.dataset.tb = '1';
+          card.addEventListener('pointermove', e => { if (isReduced()) return; const r = card.getBoundingClientRect(); card.style.setProperty('--rx', (((e.clientX-r.left)/r.width)*2-1).toFixed(2)); card.style.setProperty('--ry', (((e.clientY-r.top)/r.height)*2-1).toFixed(2)); });
+          card.addEventListener('pointerleave', () => { card.style.setProperty('--rx','0'); card.style.setProperty('--ry','0'); });
+        });
+      }
+
+      // ===== WIRE EVENTS =====
+      document.getElementById('tabLogin').addEventListener('click', () => setAuthMode('login'));
+      document.getElementById('tabRegister').addEventListener('click', () => setAuthMode('register'));
+      document.getElementById('authForm').addEventListener('submit', e => {
+        e.preventDefault();
+        const email = document.getElementById('authEmail').value.trim().toLowerCase();
+        const pw = document.getElementById('authPassword').value;
+        const err = document.getElementById('authError'); err.classList.add('hidden');
+        if (authMode === 'register') {
+          if (authStore.users.some(u => u.email === email)) { err.textContent = 'Email already exists. Please Sign In.'; err.classList.remove('hidden'); return; }
+          const name = document.getElementById('authName').value.trim() || email.split('@')[0];
+          authStore.users.push({ name, email, pw });
+          authStore.currentEmail = email; saveAuthStore();
+          userData = { activeMonth: DEFAULT_MONTH, budgets: defaultBudgets(), goals: [], transactions: [] };
+          saveUserData();
+          enterApp(); toast(`Welcome, ${name}! Fresh ₹0 account ready.`);
+        } else {
+          const found = authStore.users.find(u => u.email === email && u.pw === pw);
+          if (!found) { err.textContent = 'Invalid email or password. Switch to Create Fresh Account if you are new.'; err.classList.remove('hidden'); return; }
+          authStore.currentEmail = email; saveAuthStore();
+          userData = loadUserData(email);
+          enterApp(); toast(`Welcome back, ${found.name}!`);
+        }
+      });
+      document.getElementById('logoutBtn').addEventListener('click', exitToLogin);
+
+      function toggleTheme() { authStore.theme = authStore.theme === 'dark' ? 'light' : 'dark'; saveAuthStore(); applyThemeMotion(); const m = computeMetrics(userData.activeMonth); renderDashboardCharts(m); if (activeView==='analytics3d') renderAnalyticsCharts(m); }
+      document.getElementById('themeToggleBtn').addEventListener('click', toggleTheme);
+      document.getElementById('loginThemeBtn').addEventListener('click', toggleTheme);
+      document.getElementById('motionToggleBtn').addEventListener('click', () => { authStore.motionMode = isReduced() ? 'on' : 'reduced'; saveAuthStore(); applyThemeMotion(); toast(isReduced() ? 'Animations paused' : '3D Animations ON', 'info'); });
+
+      document.querySelectorAll('.nav-btn, .bottom-nav-btn').forEach(b => b.addEventListener('click', () => setView(b.dataset.view)));
+      document.getElementById('prevMonthBtn').addEventListener('click', () => { userData.activeMonth = shiftMonth(userData.activeMonth, -1); saveUserData(); renderAll(); });
+      document.getElementById('nextMonthBtn').addEventListener('click', () => { userData.activeMonth = shiftMonth(userData.activeMonth, 1); saveUserData(); renderAll(); });
+
+      // 3D Analytics mode toggles
+      document.getElementById('mode3dWeekly').addEventListener('click', () => {
+        mode3d = 'weekly';
+        document.getElementById('mode3dWeekly').className = 'px-3.5 py-2 rounded-xl text-xs font-bold bg-indigo-600 text-white shadow-sm';
+        document.getElementById('mode3dMonthly').className = 'px-3.5 py-2 rounded-xl text-xs font-bold bg-slate-200/80 dark:bg-slate-800 text-slate-700 dark:text-slate-200';
+        rebuild3DBars(computeMetrics(userData.activeMonth));
+      });
+      document.getElementById('mode3dMonthly').addEventListener('click', () => {
+        mode3d = 'monthly';
+        document.getElementById('mode3dMonthly').className = 'px-3.5 py-2 rounded-xl text-xs font-bold bg-indigo-600 text-white shadow-sm';
+        document.getElementById('mode3dWeekly').className = 'px-3.5 py-2 rounded-xl text-xs font-bold bg-slate-200/80 dark:bg-slate-800 text-slate-700 dark:text-slate-200';
+        rebuild3DBars(computeMetrics(userData.activeMonth));
+      });
+      document.getElementById('reset3dCamBtn').addEventListener('click', () => { aRotY = -0.35; aRotX = 0.25; });
+
+      // Entry Modal (IN / OUT)
+      function openEntryModal(flow) {
+        entryFlow = flow; const isIn = flow === 'in';
+        document.getElementById('entryModalTitle').textContent = isIn ? 'Add IN — Amount Received' : 'Add OUT — Amount Spent';
+        document.getElementById('flowBtnIn').className = isIn ? 'py-2.5 rounded-lg text-xs font-extrabold bg-emerald-600 text-white shadow' : 'py-2.5 rounded-lg text-xs font-extrabold text-slate-500';
+        document.getElementById('flowBtnOut').className = !isIn ? 'py-2.5 rounded-lg text-xs font-extrabold bg-rose-600 text-white shadow' : 'py-2.5 rounded-lg text-xs font-extrabold text-slate-500';
+        document.getElementById('entrySubmitBtn').textContent = isIn ? 'Save + IN Entry' : 'Save − OUT Entry';
+        document.getElementById('entrySubmitBtn').className = `w-full py-3 rounded-xl text-sm font-extrabold ${isIn ? 'btn-in' : 'btn-out'}`;
+        document.getElementById('entryCategory').innerHTML = (isIn ? IN_CATEGORIES : OUT_CATEGORIES.map(c => c.name)).map(c => `<option>${esc(c)}</option>`).join('');
+        document.getElementById('entryDate').value = `${userData.activeMonth}-30`;
+        document.getElementById('entryAmount').value = ''; document.getElementById('entryNote').value = '';
+        document.getElementById('entryModal').classList.remove('hidden'); document.getElementById('appShell').classList.add('is-modal-open');
+      }
+      function closeEntryModal() { document.getElementById('entryModal').classList.add('hidden'); document.getElementById('appShell').classList.remove('is-modal-open'); }
+      ['sidebarInBtn','headerInBtn','welcomeInBtn','ledgerInBtn'].forEach(id => document.getElementById(id).addEventListener('click', () => openEntryModal('in')));
+      ['sidebarOutBtn','headerOutBtn','welcomeOutBtn','ledgerOutBtn'].forEach(id => document.getElementById(id).addEventListener('click', () => openEntryModal('out')));
+      document.getElementById('flowBtnIn').addEventListener('click', () => openEntryModal('in'));
+      document.getElementById('flowBtnOut').addEventListener('click', () => openEntryModal('out'));
+      document.getElementById('closeEntryModal').addEventListener('click', closeEntryModal);
+      document.getElementById('entryForm').addEventListener('submit', e => {
+        e.preventDefault();
+        const amount = Number(document.getElementById('entryAmount').value); if (!amount || amount <= 0) return;
+        userData.transactions.unshift({ id: `t-${Date.now()}`, flow: entryFlow, amount, date: document.getElementById('entryDate').value, category: document.getElementById('entryCategory').value, mode: document.getElementById('entryMode').value, note: document.getElementById('entryNote').value.trim() });
+        saveUserData(); closeEntryModal(); renderAll();
+        if (entryFlow === 'in') { celebrate(); toast(`+${formatINR(amount)} IN added!`, 'in'); } else toast(`−${formatINR(amount)} OUT added`, 'out');
+      });
+
+      ['txnSearch','txnTypeFilter','txnModeFilter'].forEach(id => { document.getElementById(id).addEventListener('input', () => renderLedger(computeMetrics(userData.activeMonth))); document.getElementById(id).addEventListener('change', () => renderLedger(computeMetrics(userData.activeMonth))); });
+      document.getElementById('txnTableBody').addEventListener('click', e => { const b = e.target.closest('button[data-del-id]'); if (!b) return; userData.transactions = userData.transactions.filter(t => t.id !== b.dataset.delId); saveUserData(); renderAll(); toast('Deleted', 'out'); });
+      document.getElementById('exportCsvBtn').addEventListener('click', () => {
+        const m = computeMetrics(userData.activeMonth);
+        const csv = [['Date','Flow','Category','Amount','Mode','Note']].concat(m.txns.map(t => [t.date, t.flow.toUpperCase(), t.category, t.amount, t.mode, (t.note||'').replace(/,/g,' ')])).map(r => r.join(',')).join('\n');
+        const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type:'text/csv' })); a.download = `rupeepulse-${userData.activeMonth}.csv`; a.click();
+      });
+      document.getElementById('categoryBudgetsList').addEventListener('change', e => { const i = e.target.closest('input[data-bcat]'); if (!i) return; userData.budgets[i.dataset.bcat] = Math.max(0, Number(i.value)||0); saveUserData(); renderAll(); });
+      document.getElementById('addGoalBtn').addEventListener('click', () => document.getElementById('goalModal').classList.remove('hidden'));
+      document.getElementById('closeGoalModal').addEventListener('click', () => document.getElementById('goalModal').classList.add('hidden'));
+      document.getElementById('goalForm').addEventListener('submit', e => {
+        e.preventDefault(); const name = document.getElementById('goalName').value.trim(), target = Number(document.getElementById('goalTarget').value), saved = Math.max(0, Number(document.getElementById('goalInitial').value)||0);
+        userData.goals.push({ id: `g-${Date.now()}`, name, target, saved, deposits: saved > 0 ? [{ date: `${userData.activeMonth}-30`, amount: saved }] : [] });
+        saveUserData(); document.getElementById('goalModal').classList.add('hidden'); e.target.reset(); renderGoals(); celebrate();
+      });
+      document.getElementById('goalsGrid').addEventListener('click', e => {
+        const f = e.target.closest('button[data-gf]'); if (f) return document.getElementById(`gs-${f.dataset.gf}`)?.classList.toggle('is-flipped');
+        const d = e.target.closest('button[data-gd]'); if (d) { const g = userData.goals.find(x => x.id === d.dataset.gd); if (g) { g.saved += Number(d.dataset.amt); g.deposits = g.deposits||[]; g.deposits.unshift({ date: `${userData.activeMonth}-30`, amount: Number(d.dataset.amt) }); saveUserData(); renderGoals(); celebrate(); } }
+        const del = e.target.closest('button[data-gdel]'); if (del) { userData.goals = userData.goals.filter(x => x.id !== del.dataset.gdel); saveUserData(); renderGoals(); }
+      });
+
+      document.getElementById('printPdfBtn').addEventListener('click', () => { renderReport(computeMetrics(userData.activeMonth)); window.print(); });
+      document.getElementById('downloadCertBtn').addEventListener('click', () => { renderCertificate(); const a = document.createElement('a'); a.download = `rupeepulse-certificate-${userData.activeMonth}.png`; a.href = document.getElementById('certificateCanvas').toDataURL('image/png'); a.click(); celebrate(); });
+
+      // RupeeAI
+      const toggleAI = show => document.getElementById('aiChatDrawer').classList.toggle('hidden', !show);
+      document.getElementById('aiFab').addEventListener('click', () => toggleAI(document.getElementById('aiChatDrawer').classList.contains('hidden')));
+      document.getElementById('closeAiDrawer').addEventListener('click', () => toggleAI(false));
+      function pushAI(q) {
+        const m = computeMetrics(userData.activeMonth), low = q.toLowerCase();
+        let ans = `You have ${formatINR(m.totalIn)} IN, ${formatINR(m.totalOut)} OUT, and ${m.rate.toFixed(1)}% savings rate.`;
+        if (m.txns.length === 0) ans = `Your ledger is fresh at <strong>₹0</strong>. Add an IN or OUT entry first!`;
+        else if (/leak|most|top/.test(low)) { const top = Object.entries(m.byCat).sort((a,b)=>b[1]-a[1])[0]; ans = top ? `Top OUT category: <strong>${esc(top[0])}</strong> at <strong>${formatINR(top[1])}</strong>.` : 'No OUT entries yet!'; }
+        else if (/safe/.test(low)) ans = `Safe daily spend: <strong>${formatINR(m.safeDaily)}/day</strong> (${m.daysLeft} days left).`;
+        const box = document.getElementById('aiMessages');
+        box.innerHTML += `<div class="ml-8 p-2.5 rounded-xl bg-indigo-600 text-white text-right">${esc(q)}</div><div class="mr-6 p-2.5 rounded-xl bg-violet-50 dark:bg-violet-950/60">${ans}</div>`;
+        box.scrollTop = box.scrollHeight;
+      }
+      document.querySelectorAll('[data-ai-q]').forEach(b => b.addEventListener('click', () => pushAI(b.dataset.aiQ)));
+      document.getElementById('aiChatForm').addEventListener('submit', e => { e.preventDefault(); const i = document.getElementById('aiInput'); if (i.value.trim()) { pushAI(i.value.trim()); i.value = ''; } });
+
+      // Boot
+      applyThemeMotion();
+      attachTilt();
+      initBg3D();
+      if (authStore.currentEmail) enterApp();
+    })();
+  </script>
+</body>
+</html>
